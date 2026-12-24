@@ -42,6 +42,74 @@ UTENTE = {"agente": "a", "cliente": "c"}
 # per le viste di confronto (sezione Confronto e scheda cliente).
 PAGINA_DAL = "2025-01-01"
 
+# Anni del Confronto (sezione e riquadro della scheda cliente). Le sezioni quotidiane usano
+# l'anno dell'ultimo ordine; il Confronto resta 2025/2026 ad anno intero fino a questa data
+# (scelta di Stefano, 2026-12-24), poi diventa anno precedente / anno corrente a parita' di periodo.
+CONFRONTO_FINO = "2027-06-30"
+CONFRONTO_FISSO = (2025, 2026)
+
+# Famiglie del file madre (foglio Clienti, colonne "<FAMIGLIA> <AA>" = data dell'ultimo acquisto
+# nell'anno). Dal file madre si leggono SOLO COD. e queste colonne: mai ID/PWD.
+MADRE = os.path.normpath(os.path.join(QUI, "..", "..", "MAK 2026.xlsx"))
+FAMIGLIE = ["LEGA", "ACCIAIO", "CALZE", "CATENE", "NPK", "TPMS", "FORD", "PNEUMATICO", "CORA", "INGERSOLL"]
+FAMIGLIE_NOMI = ["Ruote lega", "Ruote acciaio", "Calze", "Catene", "NPK", "TPMS", "Ford", "Pneumatici",
+                 "Cora", "Ingersoll"]
+FAMIGLIE_RIPIEGO = [2024, 2025, 2026]
+RE_DATA = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def anni_confronto(oggi, al):
+    """Coppia di anni del Confronto. taglio None = parita' di periodo al giorno dell'ultimo ordine."""
+    if oggi <= CONFRONTO_FINO:
+        return {"a": CONFRONTO_FISSO[0], "b": CONFRONTO_FISSO[1], "taglio": "12-31"}
+    b = int(al[:4])
+    return {"a": b - 1, "b": b, "taglio": None}
+
+
+def _data_madre(v):
+    if isinstance(v, (datetime.datetime, datetime.date)):
+        return v.strftime("%Y-%m-%d")
+    if isinstance(v, str) and RE_DATA.match(v.strip()):
+        return v.strip()[:10]
+    return ""
+
+
+def leggi_famiglie(percorso, anni):
+    """{codice a 6 cifre: [[data anno0, anno1, anno2] per le 10 FAMIGLIE]} dal foglio Clienti.
+    Se manca una colonna degli anni chiesti si ripiega su FAMIGLIE_RIPIEGO. Restituisce anche gli anni usati."""
+    try:
+        import warnings
+        import openpyxl
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ws = openpyxl.load_workbook(percorso, read_only=True, data_only=True)["Clienti"]
+            intest = [str(c).strip() if c is not None else "" for c in
+                      next(ws.iter_rows(min_row=1, max_row=1, values_only=True))]
+
+            def colonne(aa):
+                try:
+                    return [[intest.index(f"{f} {a % 100:02d}") for a in aa] for f in FAMIGLIE]
+                except ValueError:
+                    return None
+            col = colonne(anni)
+            if col is None:
+                anni = list(FAMIGLIE_RIPIEGO)
+                col = colonne(anni)
+            i_cod = intest.index("COD.")
+            fam = {}
+            for r in ws.iter_rows(min_row=2, values_only=True):
+                cod = r[i_cod] if i_cod < len(r) else None
+                if cod is None or str(cod).strip() == "":
+                    continue
+                cod = str(cod).strip()
+                if cod.endswith(".0"):
+                    cod = cod[:-2]
+                fam[cod.zfill(6)] = [[_data_madre(r[i]) if i < len(r) else "" for i in cf] for cf in col]
+        return fam, list(anni)
+    except Exception as e:  # file madre assente, aperto, colonne cambiate: la pagina si fa lo stesso
+        print(f"famiglie dal file madre non lette: {e}", file=sys.stderr)
+        return {}, list(anni)
+
 # Mappa sensori: marca dalla descrizione delle righe della categoria TPMS / MATE.
 # MX Universal = Autel (MX-Sensor); SI2024/SI2048/SI2076 = Huf (conferma di Stefano,
 # 2026-10-18). I kit valvole di ricambio non dicono quale sensore monta il cliente.
@@ -135,8 +203,15 @@ def dataset(dal=PAGINA_DAL):
     ap = aperti(con, icli, dal)
     meta["aperti"] = len(ap)
     meta["gestionale"] = gestionale_al(con)
+    meta["confronto"] = anni_confronto(datetime.date.today().isoformat(), meta["al"] or PAGINA_DAL)
+    k = meta["confronto"]
+    madre, anni_fam = leggi_famiglie(MADRE, [k["a"] - 1, k["a"], k["b"]])
+    meta["madre"] = bool(madre)
+    fam = {"anni": anni_fam, "nomi": FAMIGLIE_NOMI,
+           # per famiglia [data anno0, anno1, anno2]; 0 = mai comprata nei tre anni (file piu' piccolo)
+           "c": {str(i): [x if any(x) else 0 for x in madre[c[0]]] for i, c in enumerate(clienti) if c[0] in madre}}
     return {"meta": meta, "cat": cat, "clienti": clienti, "ordini": ordini, "tel": tel, "sens": sens, "prev": prev,
-            "ann": annullati, "aperti": ap, "wa": wa}
+            "ann": annullati, "aperti": ap, "wa": wa, "fam": fam}
 
 
 def anagrafica(con):
