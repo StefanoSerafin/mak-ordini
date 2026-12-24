@@ -103,6 +103,11 @@ Le chat dei clienti estratte dal backup dell'iPhone (`Mak/mak-chat-extractor`, d
 
 Il codice cliente arriva da `_codice.txt` di ogni cartella chat. Primo giro: 921 clienti, 4.536 domande, 49 libretti. Dal 2026-10-31 `build.py` (`whatsapp()`) le mette nella pagina cifrata: sezione **WhatsApp** della scheda cliente con riepilogo, libretti e domande e risposte (testi tagliati a 600 caratteri); i clienti con chat ma senza ordini compaiono comunque nella ricerca. La pagina passa da 2,8 a 3,9 MB. `carica_whatsapp.py` non è nei giri automatici: si rilancia dopo un nuovo backup dell'iPhone, la sera dopo la pagina si ripubblica da sola.
 
+## Anni del confronto e famiglie del file madre (dal 2026-12-24)
+
+- **Anni.** Le sezioni quotidiane (riepilogo, fermi, prodotti, andamento, scheda) seguono l'anno dell'ultimo ordine caricato (`ANNO`/`PREC`/`TAGLIO` nel template). Il Confronto e il riquadro confronto della scheda usano invece `meta.confronto` (`anni_confronto()` in `build.py`): **2025/2026 ad anno intero fino a `CONFRONTO_FINO` = 2027-06-30**, poi anno precedente / anno corrente a parità di periodo. Nel template i totali del confronto stanno in `c.k` (stessi campi di `c`, sugli anni `KA`/`KB`/`KTAGLIO`). La vista «Ultimo trimestre» resta sugli anni quotidiani. Per spostare la data del cambio basta `CONFRONTO_FINO`.
+- **Famiglie.** `leggi_famiglie()` legge dal foglio `Clienti` del file madre (`Mak/MAK 2026.xlsx` → Dropbox `MAK 2027.xlsx`) **solo** `COD.` e le colonne `LEGA`, `ACCIAIO`, `CALZE`, `CATENE`, `NPK`, `TPMS`, `FORD`, `PNEUMATICO`, `CORA`, `INGERSOLL` con suffisso anno (`26` ecc.): valore = data dell'ultimo acquisto; `0`, `NO`, vuoto, `#N/A` = non comprato. Anni letti: quello prima del confronto più i due del confronto; se mancano le colonne (es. `27` non ancora create) si ripiega su 24/25/26. Nella scheda: ✖ Mai preso (niente nei due anni, «ultimo 2024» se c'era prima), ⚠ Smesso (anno di mezzo sì, ultimo no), ✔ Compra. File madre assente o aperto: la pagina si fa lo stesso, senza famiglie, e lo scrive su stderr. Progetto e piano: `plans/2026-12-24-mak-ordini-2027-famiglie-*.md` del workspace.
+
 ## Mappa sensori (dal 2026-10-18)
 
 La sezione **Mappa** mostra su OpenStreetMap i clienti che hanno comprato sensori TPMS
