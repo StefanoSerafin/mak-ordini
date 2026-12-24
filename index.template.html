@@ -23,6 +23,13 @@ h1{font-size:20px;margin:6px 0 2px}
 h2{font-size:17px;margin:18px 0 8px}
 h3{font-size:15px;margin:14px 0 6px}
 .muted{color:var(--muted)} .small{font-size:13px} .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* famiglie del file madre nella scheda cliente */
+.fam{margin:10px 0 4px;display:grid;gap:6px}
+.fam .r{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px}
+.fam .t{font-weight:700;font-size:14px;min-width:118px}
+.fam .ch{font-size:13px;padding:3px 9px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.fam .ch i{font-style:normal;opacity:.75;font-size:12px}
+.fam .mai{color:var(--accent)} .fam .smesso{color:var(--warn)} .fam .compra{color:var(--ok)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
 input[type=text],input[type=password],input[type=search],select{
   font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-height:44px}
@@ -254,6 +261,8 @@ var PAYLOAD = "__PAYLOAD__";
 var BUILD_META = __BUILD_META__;
 var LS_KEY = "mak-ordini-pass";
 var D = null, CLI = [], CLIA = [], ORD = [], ANNO = "", PREC = "", TAGLIO = "", OGGI = new Date();
+/* anni del Confronto (sezione e riquadro della scheda): da D.meta.confronto, vedi CONFRONTO_FINO in build.py */
+var KA = "", KB = "", KTAGLIO = "", KINTERO = false;
 var MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
 
 function $(id){ return document.getElementById(id); }
@@ -308,28 +317,42 @@ function sblocca(pass, daMemoria){
 /* ---------- preparazione dati ---------- */
 function prepara(){
   ANNO = D.meta.al.slice(0,4); PREC = String(+ANNO - 1); TAGLIO = D.meta.al.slice(5,10);
+  var K = D.meta.confronto || {a:+PREC, b:+ANNO, taglio:null};
+  KA = String(K.a); KB = String(K.b); KTAGLIO = K.taglio || TAGLIO; KINTERO = KTAGLIO === "12-31";
+  var stessi = KA === PREC && KB === ANNO && KTAGLIO === TAGLIO;
+  function totali(){ return {n:0, merce:0, cat:{}, primoA:null, ultimoA:null,
+            /* anno precedente: pp = a parita' di periodo (fino al giorno del taglio), q4 = dopo */
+            p:{n:0, merce:0, cat:{}, npp:0, pp:0, ppcat:{}, nq4:0, q4:0, q4cat:{}, ultimo:null}}; }
   CLI = D.clienti.map(function(c, i){
-    return {i:i, cod:c[0], nome:c[1], citta:c[2], prov:c[3], flag:c[4], anag:c[5], net:c[6] || "", tipo:c[7] || "",
-            g:c[8] || null, ann:[], ordini:[], tel:[], prev:[], wa:null, wd:[], wl:[], n:0, merce:0, cat:{}, primoA:null, ultimoA:null, ultimo:null, mesi:{},
-            /* anno precedente: pp = a parita' di periodo (fino al giorno TAGLIO), q4 = dopo */
-            p:{n:0, merce:0, cat:{}, npp:0, pp:0, ppcat:{}, nq4:0, q4:0, q4cat:{}, ultimo:null}};
+    var x = {i:i, cod:c[0], nome:c[1], citta:c[2], prov:c[3], flag:c[4], anag:c[5], net:c[6] || "", tipo:c[7] || "",
+            g:c[8] || null, ann:[], ordini:[], tel:[], prev:[], wa:null, wd:[], wl:[], ultimo:null, mesi:{},
+            fam:(D.fam && D.fam.c[i]) || null};
+    var t = totali(); for(var k in t) x[k] = t[k];
+    /* c.k: stessi campi di c ma sugli anni del Confronto (KA/KB/KTAGLIO) */
+    if(stessi) x.k = x; else { x.k = Object.create(x); t = totali(); for(k in t) x.k[k] = t[k]; }
+    return x;
   });
   function somma(obj, righe){ righe.forEach(function(r){ obj[r[7]] = (obj[r[7]] || 0) + r[6]; }); }
+  function accumula(x, o, anno, prec, taglio){
+    var a = o[2].slice(0,4);
+    if(a === anno){
+      x.n++; x.merce += o[5]; somma(x.cat, o[8]);
+      if(!x.ultimoA || o[2] > x.ultimoA) x.ultimoA = o[2];
+      if(!x.primoA || o[2] < x.primoA) x.primoA = o[2];
+    } else if(a === prec){
+      var p = x.p; p.n++; p.merce += o[5]; somma(p.cat, o[8]);
+      if(!p.ultimo || o[2] > p.ultimo) p.ultimo = o[2];
+      if(o[2].slice(5,10) <= taglio){ p.npp++; p.pp += o[5]; somma(p.ppcat, o[8]); }
+      else { p.nq4++; p.q4 += o[5]; somma(p.q4cat, o[8]); }
+    }
+  }
   D.ordini.forEach(function(o){                 // gia' ordinati dal piu' recente
-    var c = CLI[o[1]], anno = o[2].slice(0,4), km = o[2].slice(0,7);
+    var c = CLI[o[1]], km = o[2].slice(0,7);
     c.ordini.push(o);
     if(!c.ultimo || o[2] > c.ultimo) c.ultimo = o[2];
     c.mesi[km] = (c.mesi[km] || 0) + o[5];
-    if(anno === ANNO){
-      c.n++; c.merce += o[5]; somma(c.cat, o[8]);
-      if(!c.ultimoA || o[2] > c.ultimoA) c.ultimoA = o[2];
-      if(!c.primoA || o[2] < c.primoA) c.primoA = o[2];
-    } else if(anno === PREC){
-      var p = c.p; p.n++; p.merce += o[5]; somma(p.cat, o[8]);
-      if(!p.ultimo || o[2] > p.ultimo) p.ultimo = o[2];
-      if(o[2].slice(5,10) <= TAGLIO){ p.npp++; p.pp += o[5]; somma(p.ppcat, o[8]); }
-      else { p.nq4++; p.q4 += o[5]; somma(p.q4cat, o[8]); }
-    }
+    accumula(c, o, ANNO, PREC, TAGLIO);
+    if(c.k !== c) accumula(c.k, o, KB, KA, KTAGLIO);
   });
   (D.tel || []).forEach(function(t){ CLI[t[0]].tel.push(t); });   // gia' ordinate dalla piu' recente
   (D.prev || []).forEach(function(p){ if(p[0] >= 0) CLI[p[0]].prev.push(p); });   // idem
@@ -342,6 +365,7 @@ function prepara(){
     c.fermo = giorniDa(c.ultimo);
     c.freq = c.n > 1 ? Math.round((new Date(c.ultimoA.slice(0,10)) - new Date(c.primoA.slice(0,10))) / 86400000 / (c.n - 1)) : null;
     c.delta = c.merce - c.p.pp;
+    if(c.k !== c) c.k.delta = c.k.merce - c.k.p.pp;
     c.cerca = (c.nome + " " + c.cod + " " + c.citta + " " + c.net + " " + c.tipo).toLowerCase();
   });
   ORD = D.ordini.filter(function(o){ return o[2].slice(0,4) === ANNO; });
@@ -501,12 +525,43 @@ function schedaTelefonate(c){
         '</details>';
     }).join("") + '</div>';
 }
+/* famiglie del file madre: f = [[data anno0, anno1, anno2] o 0 per famiglia], anni = D.fam.anni.
+   Mai preso = nessuna data nei due anni recenti; Smesso = data nell'anno di mezzo, non nell'ultimo; Compra = data nell'ultimo. */
+function statoFamiglie(f){
+  var r = {mai:[], smesso:[], compra:[]};
+  D.fam.nomi.forEach(function(nome, k){
+    var x = f[k] || ["", "", ""];
+    if(x[2]) r.compra.push([nome, x[2]]);
+    else if(x[1]) r.smesso.push([nome, x[1]]);
+    else r.mai.push([nome, x[0]]);
+  });
+  return r;
+}
+function schedaFamiglie(c){
+  if(!D.fam) return "";
+  if(!c.fam) return '<p class="small muted">Famiglie: ' + (D.meta.madre ? 'non è nel file madre.' : 'file madre non letto in questo aggiornamento.') + '</p>';
+  var a = D.fam.anni, st = statoFamiglie(c.fam);
+  function riga(cls, titolo, l, nota){
+    if(!l.length) return "";
+    return '<div class="r ' + cls + '"><span class="t">' + titolo + '</span>' + l.map(function(x){
+      return '<span class="ch">' + esc(x[0]) + (nota(x) ? ' <i>' + nota(x) + '</i>' : '') + '</span>';
+    }).join("") + '</div>';
+  }
+  return '<div class="fam">' +
+    riga("mai", "✖ Mai preso", st.mai, function(x){ return x[1] ? "ultimo " + a[0] : ""; }) +
+    riga("smesso", "⚠ Smesso nel " + a[2], st.smesso, function(x){ return "ultimo " + dataIt(x[1]); }) +
+    riga("compra", "✔ Compra", st.compra, function(){ return ""; }) +
+    '</div><p class="small muted" style="margin:2px 0 0">Famiglie dal file madre: ' + a[1] + ' e ' + a[2] +
+      (String(a[2]) !== KB && +KB > a[2] ? ', il file madre non ha ancora le colonne ' + KB : '') + '.</p>';
+}
 function schedaGestionale(c){
   var g = c.g; if(!g) return "";
+  /* Fatt.Prec./FATT.CORR. del gestionale seguono l'anno dell'export, non l'ultimo ordine */
+  var ag = (D.meta.gestionale || D.meta.al).slice(0,4), pg = String(+ag - 1);
   var acc = g[2] ? dataIt(g[2]) + ' (' + giorniDa(g[2]) + ' gg fa)' : (g[8] ? 'mai' : 'B2B non attivo');
   return '<h3>Dal gestionale</h3><div class="kpi">' +
-      '<div><b>' + eur0(g[5]) + '</b><span>fatturato ' + PREC + '</span></div>' +
-      '<div><b>' + eur0(g[6]) + '</b><span>fatturato ' + ANNO + '</span></div>' +
+      '<div><b>' + eur0(g[5]) + '</b><span>fatturato ' + pg + '</span></div>' +
+      '<div><b>' + eur0(g[6]) + '</b><span>fatturato ' + ag + '</span></div>' +
       '<div><b>' + esc(acc) + '</b><span>ultimo accesso B2B</span></div>' +
       '<div><b>' + (g[9] ? dataIt(g[9]) : '—') + '</b><span>ultimi sensori TPMS universali</span></div>' +
     '</div><p class="small muted" style="margin:8px 0 0">' +
@@ -553,36 +608,38 @@ function apriCliente(i){
   if(!c.ordini.length){   /* cliente con telefonate ma senza ordini B2B nel periodo */
     $("scheda").innerHTML = '<div class="card"><h2 style="margin-top:0">' + esc(c.nome) + '</h2>' +
       '<p class="muted small">Cod. ' + esc(c.cod) + ' · ' + esc(c.citta) + ' ' + esc(c.prov) + '</p>' +
-      '<p class="muted">Nessun ordine B2B dal ' + dataIt(D.meta.dal) + '.</p>' + schedaGestionale(c) + '</div>' + schedaAnnullati(c) + schedaPreventivi(c) + schedaTelefonate(c) + schedaWhatsapp(c);
+      schedaFamiglie(c) + '<p class="muted">Nessun ordine B2B dal ' + dataIt(D.meta.dal) + '.</p>' + schedaGestionale(c) + '</div>' + schedaAnnullati(c) + schedaPreventivi(c) + schedaTelefonate(c) + schedaWhatsapp(c);
     window.scrollTo(0, 0); return;
   }
   var h = '<div class="card"><h2 style="margin-top:0">' + esc(c.nome) +
     (c.flag ? '<span class="badge" title="Sigla accanto all\'indirizzo nel PDF ordine">' + esc(c.flag) + '</span>' : '') + '</h2>' +
     '<p class="muted small">Cod. ' + esc(c.cod) + ' · ' + esc(c.citta) + ' ' + esc(c.prov) + (c.tipo ? ' · ' + esc(c.tipo) : '') + (c.net ? ' · network ' + esc(c.net) : '') +
-      (c.anag ? '' : ' · non nell\'anagrafica del gestionale') + '</p>' + schedaGestionale(c) +
+      (c.anag ? '' : ' · non nell\'anagrafica del gestionale') + '</p>' + schedaFamiglie(c) + schedaGestionale(c) +
     '<div class="kpi">' +
       '<div><b>' + c.n + '</b><span>ordini ' + ANNO + '</span></div>' +
       '<div><b>' + eur0(c.merce) + '</b><span>merce ' + ANNO + ' (IVA escl.)</span></div>' +
       '<div><b>' + dataIt(c.ultimo) + '</b><span>ultimo ordine · ' + c.fermo + ' gg fa</span></div>' +
       '<div><b>' + (c.freq == null ? '—' : c.freq + ' gg') + '</b><span>tra un ordine e l\'altro</span></div>' +
     '</div>';
-  /* confronto con l'anno precedente */
-  var tg = TAGLIO.slice(3,5) + "/" + TAGLIO.slice(0,2);
-  h += '<h3>Confronto ' + PREC + ' / ' + ANNO + '</h3>' +
+  /* confronto: anni del Confronto (KA/KB), su c.k */
+  var x = c.k, tg = KTAGLIO.slice(3,5) + "/" + KTAGLIO.slice(0,2), AL = KINTERO ? "" : " al " + tg;
+  h += '<h3>Confronto ' + KA + ' / ' + KB + (KINTERO ? ' (anni interi)' : '') + '</h3>' +
     '<div class="kpi">' +
-      '<div><b>' + eur0(c.p.pp) + '</b><span>' + PREC + ' fino al ' + tg + '</span></div>' +
-      '<div><b>' + eur0(c.merce) + '</b><span>' + ANNO + ' fino al ' + tg + '</span></div>' +
-      '<div><b class="' + seg(c.delta) + '">' + eurS(c.delta) + '</b><span>differenza · ' + pct(c.p.pp, c.merce) + '</span></div>' +
-      '<div><b>' + eur0(c.p.q4) + '</b><span>' + PREC + ' dopo il ' + tg + ' (' + c.p.nq4 + ' ordini)</span></div>' +
-      '<div><b>' + eur0(c.p.merce) + '</b><span>totale anno ' + PREC + ' (' + c.p.n + ' ordini)</span></div>' +
+      '<div><b>' + eur0(x.p.pp) + '</b><span>' + KA + (KINTERO ? '' : ' fino al ' + tg) + ' (' + x.p.npp + ' ordini)</span></div>' +
+      '<div><b>' + eur0(x.merce) + '</b><span>' + KB + (KINTERO ? '' : ' fino al ' + tg) + ' (' + x.n + ' ordini)</span></div>' +
+      '<div><b class="' + seg(x.delta) + '">' + eurS(x.delta) + '</b><span>differenza · ' + pct(x.p.pp, x.merce) + '</span></div>' +
+      (KINTERO ? '' :
+      '<div><b>' + eur0(x.p.q4) + '</b><span>' + KA + ' dopo il ' + tg + ' (' + x.p.nq4 + ' ordini)</span></div>' +
+      '<div><b>' + eur0(x.p.merce) + '</b><span>totale anno ' + KA + ' (' + x.p.n + ' ordini)</span></div>') +
     '</div>';
-  var chiavi = {}; [c.cat, c.p.ppcat, c.p.q4cat].forEach(function(x){ Object.keys(x).forEach(function(k){ chiavi[k] = 1; }); });
-  var righeCat = Object.keys(chiavi).map(function(k){ return [+k, c.p.ppcat[k] || 0, c.cat[k] || 0, c.p.q4cat[k] || 0]; })
+  var chiavi = {}; [x.cat, x.p.ppcat, x.p.q4cat].forEach(function(y){ Object.keys(y).forEach(function(k){ chiavi[k] = 1; }); });
+  var righeCat = Object.keys(chiavi).map(function(k){ return [+k, x.p.ppcat[k] || 0, x.cat[k] || 0, x.p.q4cat[k] || 0]; })
     .sort(function(a, b){ return (b[1] + b[2] + b[3]) - (a[1] + a[2] + a[3]); });
-  h += '<div class="tabwrap"><table><tr><th>Categoria</th><th class="num">' + PREC + ' al ' + tg + '</th><th class="num">' + ANNO + '</th><th class="num">Differenza</th><th class="num">' + PREC + ' dopo</th><th class="num">' + PREC + ' anno</th></tr>' +
-    righeCat.map(function(x){
-      return '<tr><td>' + esc(D.cat[x[0]]) + '</td><td class="num">' + eur0(x[1]) + '</td><td class="num">' + eur0(x[2]) + '</td><td class="num ' + seg(x[2] - x[1]) + '">' + eurS(x[2] - x[1]) +
-             '</td><td class="num">' + eur0(x[3]) + '</td><td class="num">' + eur0(x[1] + x[3]) + '</td></tr>';
+  h += '<div class="tabwrap"><table><tr><th>Categoria</th><th class="num">' + KA + AL + '</th><th class="num">' + KB + '</th><th class="num">Differenza</th>' +
+    (KINTERO ? '' : '<th class="num">' + KA + ' dopo</th><th class="num">' + KA + ' anno</th>') + '</tr>' +
+    righeCat.map(function(y){
+      return '<tr><td>' + esc(D.cat[y[0]]) + '</td><td class="num">' + eur0(y[1]) + '</td><td class="num">' + eur0(y[2]) + '</td><td class="num ' + seg(y[2] - y[1]) + '">' + eurS(y[2] - y[1]) + '</td>' +
+             (KINTERO ? '' : '<td class="num">' + eur0(y[3]) + '</td><td class="num">' + eur0(y[1] + y[3]) + '</td>') + '</tr>';
     }).join("") + '</table></div>' +
     '<h3>Per mese</h3><div class="leg">' + legenda() + '</div>' + grafico2(serieMesi(function(k){ return c.mesi[k]; }), 170) +
     '</div>' + schedaAperti(c) + schedaAnnullati(c) + schedaPreventivi(c) + schedaTelefonate(c) + schedaWhatsapp(c) + '<div class="card"><h3 style="margin-top:0">Storico ordini</h3>';
@@ -697,8 +754,14 @@ function cella(c, sotto){
   return '<td><b>' + esc(c.nome) + '</b><br><span class="muted small">' + esc(c.citta) + ' ' + esc(c.prov) + (sotto ? ' · ' + esc(sotto) : '') + '</span></td>';
 }
 function tab(th, righe){ return '<div class="tabwrap"><table><tr>' + th.map(function(t, i){ return '<th' + (i ? ' class="num"' : '') + '>' + t + '</th>'; }).join("") + '</tr>' + righe.join("") + '</table></div>'; }
+/* La sezione usa gli anni del Confronto (KA/KB, c.k); "Ultimo trimestre" resta sugli anni quotidiani:
+   serve a vedere chi ordinava in questo periodo un anno fa. */
 function confronto(){
-  var v = $("c-vista").value, l = cliFiltrati(), tg = TAGLIO.slice(3,5) + "/" + TAGLIO.slice(0,2), out = "", tot = "";
+  var q = $("c-vista").value === "q4", l = cliFiltrati();
+  confrontoAnni(q ? ANNO : KB, q ? PREC : KA, q ? TAGLIO : KTAGLIO, q ? l : l.map(function(c){ return c.k; }));
+}
+function confrontoAnni(ANNO, PREC, TAGLIO, l){
+  var v = $("c-vista").value, intero = TAGLIO === "12-31", tg = TAGLIO.slice(3,5) + "/" + TAGLIO.slice(0,2), out = "", tot = "", AL = intero ? "" : " al " + tg;
   $("c-ord").hidden = v !== "delta"; $("c-pn").hidden = v !== "persi";
   $("c-cat").hidden = v !== "mix"; $("c-mix").hidden = v !== "mix";
   function S(f){ return l.reduce(function(s, c){ return s + f(c); }, 0); }
@@ -707,14 +770,15 @@ function confronto(){
     var na = S(function(c){ return c.p.npp; }), nb = S(function(c){ return c.n; });
     var ca = l.filter(function(c){ return c.p.npp > 0; }).length, cb = l.filter(function(c){ return c.n > 0; }).length;
     var ent = l.filter(function(c){ return c.p.npp > 0 && c.n > 0; });
-    tot = "Dal 1° gennaio al " + tg + " di ciascun anno. Importi = merce ordinata sul B2B, non fatturato.";
+    tot = (intero ? "Anni interi " + PREC + " e " + ANNO + (D.meta.al.slice(0,4) > ANNO ? " (" + ANNO + " chiuso)" : " (" + ANNO + " fino al " + dataIt(D.meta.al) + ", non ancora chiuso)") + "."
+                  : "Dal 1° gennaio al " + tg + " di ciascun anno.") + " Importi = merce ordinata sul B2B, non fatturato.";
     out = tab(["", PREC, ANNO, "Var."], [
       '<tr><td>Merce</td><td class="num">' + eur(a) + '</td><td class="num">' + eur(b) + '</td><td class="num ' + seg(b - a) + '">' + pct(a, b) + '</td></tr>',
       '<tr><td>Ordini</td><td class="num">' + num(na, 0) + '</td><td class="num">' + num(nb, 0) + '</td><td class="num ' + seg(nb - na) + '">' + pct(na, nb) + '</td></tr>',
       '<tr><td>Clienti ordinanti</td><td class="num">' + num(ca, 0) + '</td><td class="num">' + num(cb, 0) + '</td><td class="num ' + seg(cb - ca) + '">' + pct(ca, cb) + '</td></tr>',
       '<tr><td>Ordine medio</td><td class="num">' + eur(na ? a / na : 0) + '</td><td class="num">' + eur(nb ? b / nb : 0) + '</td><td class="num ' + seg((nb ? b / nb : 0) - (na ? a / na : 0)) + '">' + pct(na ? a / na : 0, nb ? b / nb : 0) + '</td></tr>',
-      '<tr><td>' + PREC + ' dopo il ' + tg + '</td><td class="num">' + eur(S(function(c){ return c.p.q4; })) + '</td><td class="num">—</td><td class="num">—</td></tr>',
-      '<tr><td>' + PREC + ' anno intero</td><td class="num">' + eur(S(function(c){ return c.p.merce; })) + '</td><td class="num">—</td><td class="num">—</td></tr>'
+      intero ? '' : '<tr><td>' + PREC + ' dopo il ' + tg + '</td><td class="num">' + eur(S(function(c){ return c.p.q4; })) + '</td><td class="num">—</td><td class="num">—</td></tr>',
+      intero ? '' : '<tr><td>' + PREC + ' anno intero</td><td class="num">' + eur(S(function(c){ return c.p.merce; })) + '</td><td class="num">—</td><td class="num">—</td></tr>'
     ]) + '<h3>Clienti</h3>' + tab(["", "Clienti", PREC, ANNO], [
       '<tr><td>In entrambi gli anni</td><td class="num">' + ent.length + '</td><td class="num">' + eur(ent.reduce(function(s, c){ return s + c.p.pp; }, 0)) + '</td><td class="num">' + eur(ent.reduce(function(s, c){ return s + c.merce; }, 0)) + '</td></tr>',
       '<tr><td>&nbsp;&nbsp;di cui in crescita</td><td class="num">' + ent.filter(function(c){ return c.delta > 0; }).length + '</td><td class="num"></td><td class="num"></td></tr>',
@@ -732,15 +796,15 @@ function confronto(){
     if(modo === "tutti") r = r.sort(function(x, y){ return (y.merce + y.p.merce) - (x.merce + x.p.merce); });
     else r = r.filter(function(c){ return calo ? c.delta < 0 : c.delta > 0; }).sort(function(x, y){ return calo ? x.delta - y.delta : y.delta - x.delta; });
     tot = r.length + " clienti" + (modo === "tutti" ? "" : (calo ? " in calo" : " in crescita")) + ": differenza " + eurS(r.reduce(function(s, c){ return s + c.delta; }, 0)) +
-          " a parità di periodo (fino al " + tg + "). Totale anno " + PREC + ": " + eur(r.reduce(function(s, c){ return s + c.p.merce; }, 0)) + ".";
-    out = tab(["Cliente", PREC + " al " + tg, ANNO, "Differenza", "Var.", "Totale " + PREC], r.map(function(c){
+          (intero ? " ad anno intero" : " a parità di periodo (fino al " + tg + ")") + ". Totale anno " + PREC + ": " + eur(r.reduce(function(s, c){ return s + c.p.merce; }, 0)) + ".";
+    out = tab(["Cliente", PREC + AL, ANNO, "Differenza", "Var.", "Totale " + PREC], r.map(function(c){
       return '<tr class="tap" data-cli="' + c.i + '">' + cella(c, c.net) + '<td class="num">' + eur(c.p.pp) + '</td><td class="num">' + eur(c.merce) + '</td><td class="num ' + seg(c.delta) + '"><b>' + eurS(c.delta) +
              '</b></td><td class="num ' + seg(c.delta) + '">' + pct(c.p.pp, c.merce) + '</td><td class="num">' + eur(c.p.merce) + '</td></tr>'; }));
   } else if(v === "persi"){
     if($("c-pn").value === "persi"){
       var r2 = l.filter(function(c){ return c.p.npp > 0 && c.n === 0; }).sort(function(x, y){ return y.p.merce - x.p.merce; });
-      tot = r2.length + " clienti ordinavano tra gennaio e il " + tg + " " + PREC + " e nel " + ANNO + " non hanno ancora ordinato: valevano " + eur(r2.reduce(function(s, c){ return s + c.p.pp; }, 0)) + " nel periodo.";
-      out = tab(["Cliente", PREC + " al " + tg, PREC + " anno", "Ordini " + PREC, "Ultimo ordine"], r2.map(function(c){
+      tot = r2.length + " clienti ordinavano " + (intero ? "nel " + PREC + " e nel " + ANNO + " non hanno ordinato: valevano " : "tra gennaio e il " + tg + " " + PREC + " e nel " + ANNO + " non hanno ancora ordinato: valevano ") + eur(r2.reduce(function(s, c){ return s + c.p.pp; }, 0)) + " nel periodo.";
+      out = tab(["Cliente", PREC + AL, PREC + " anno", "Ordini " + PREC, "Ultimo ordine"], r2.map(function(c){
         return '<tr class="tap" data-cli="' + c.i + '">' + cella(c, catPrincipale(c.p.cat)) + '<td class="num"><b>' + eur(c.p.pp) + '</b></td><td class="num">' + eur(c.p.merce) + '</td><td class="num">' + c.p.n +
                '</td><td class="num">' + dataIt(c.ultimo) + '</td></tr>'; }));
     } else {
@@ -754,7 +818,7 @@ function confronto(){
     var k = +$("c-cat").value, m = $("c-mix").value, nome = D.cat[k], r4;
     if(m === "smesso"){
       r4 = l.filter(function(c){ return c.p.ppcat[k] > 0 && !c.cat[k]; }).sort(function(x, y){ return y.p.ppcat[k] - x.p.ppcat[k]; });
-      tot = r4.length + " clienti compravano " + nome + " fino al " + tg + " " + PREC + " e nel " + ANNO + " non l'hanno più presa: " + eur(r4.reduce(function(s, c){ return s + c.p.ppcat[k]; }, 0)) + ".";
+      tot = r4.length + " clienti compravano " + nome + (intero ? " nel " : " fino al " + tg + " ") + PREC + " e nel " + ANNO + " non l'hanno più presa: " + eur(r4.reduce(function(s, c){ return s + c.p.ppcat[k]; }, 0)) + ".";
       out = tab(["Cliente", nome + " " + PREC, "Totale " + ANNO, "Ultimo ordine"], r4.map(function(c){
         return '<tr class="tap" data-cli="' + c.i + '">' + cella(c, c.n ? "ancora cliente" : "non ordina più") + '<td class="num"><b>' + eur(c.p.ppcat[k]) + '</b></td><td class="num">' + eur(c.merce) + '</td><td class="num">' + dataIt(c.ultimo) + '</td></tr>'; }));
     } else if(m === "iniziato"){
@@ -783,8 +847,8 @@ function confronto(){
       x.cli++; if(c.n) x.cliA++; x.pp += c.p.pp; x.a += c.merce; x.prec += c.p.merce;
     });
     var r6 = Object.keys(g).map(function(k){ return g[k]; }).sort(function(x, y){ return (y.a + y.prec) - (x.a + x.prec); });
-    tot = r6.length + " network. Tocca una riga per vedere i suoi clienti. Confronto a parità di periodo (fino al " + tg + ").";
-    out = tab(["Network", "Clienti", PREC + " al " + tg, ANNO, "Differenza", "Var.", "Totale " + PREC], r6.map(function(x){
+    tot = r6.length + " network. Tocca una riga per vedere i suoi clienti. " + (intero ? "Confronto ad anno intero." : "Confronto a parità di periodo (fino al " + tg + ").");
+    out = tab(["Network", "Clienti", PREC + AL, ANNO, "Differenza", "Var.", "Totale " + PREC], r6.map(function(x){
       return '<tr class="tap" data-net="' + esc(x.k) + '"><td><b>' + esc(x.nome) + '</b><br><span class="muted small">' + x.cliA + ' attivi nel ' + ANNO + '</span></td><td class="num">' + x.cli +
              '</td><td class="num">' + eur(x.pp) + '</td><td class="num">' + eur(x.a) + '</td><td class="num ' + seg(x.a - x.pp) + '"><b>' + eurS(x.a - x.pp) + '</b></td><td class="num ' + seg(x.a - x.pp) + '">' +
              pct(x.pp, x.a) + '</td><td class="num">' + eur(x.prec) + '</td></tr>'; }));
@@ -859,7 +923,7 @@ function avvia(){
   $("lock").hidden = true; $("app").hidden = false;
   $("sub").textContent = PREC + " e " + ANNO + " · fino al " + dataIt(D.meta.al);
   var note = document.querySelectorAll(".nota-anno");
-  for(var ni = 0; ni < note.length; ni++) note[ni].textContent = "Dati del " + ANNO + ". Per il " + PREC + " vedi Confronto e la scheda cliente.";
+  for(var ni = 0; ni < note.length; ni++) note[ni].textContent = "Dati del " + ANNO + ". Confronto " + KA + " / " + KB + (KINTERO ? " ad anno intero" : "") + ": sezione Confronto e scheda cliente.";
   function opzioni(campo, tutte, vuoto, lista){
     var n = {}; (lista || CLIA).forEach(function(c){ if(c[campo]) n[c[campo]] = (n[c[campo]] || 0) + 1; });
     return '<option value="">' + tutte + '</option>' + (vuoto ? '<option value="-">' + vuoto + '</option>' : '') +
