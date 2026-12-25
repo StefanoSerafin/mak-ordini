@@ -284,7 +284,7 @@ class TestCategorie(unittest.TestCase):
             ("F4540CCSI90A1", "4,5J14 ACC 1875/A1 ET90 5X139 110SI RO", "Ruote acciaio"),
             ("F6060CCMB36HA2X", "6J16 AC 1786/HA2X ET36 5X98 58,1 MB RO", "Ruote acciaio"),
             ("F7580KAGB49PE4X", "7,5J18 KASSE/PE4X E49 5X100 57,1 GB IT", "Ruote lega"),
-            ("78K000R441", "NPK441 1258016 510057,1 0 JP4 K17", "Ruotino / kit NPK"),
+            ("78K000R441", "NPK441 1258016 510057,1 0 JP4 K17", "Ruotino NPK"),
             ("93000000MXG", "VALVE TPMS MX UNIVERS. GOMMA/RUBBER", "TPMS / MATE"),
             ("9300000330", "MATE ATEQ TESTER TOOL VT41/MA41", "Tool e diagnosi"),
             ("9300000335", "KIT N.50X12 PESI ADESIVI SILVER 5GR", "Bulloneria e accessori"),
